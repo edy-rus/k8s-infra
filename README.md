@@ -171,7 +171,7 @@ The state holds the cluster's certificate authority and admin credentials, so it
 ## Things to Take Into Account
 
 - **Talos 1.14 config is split into documents** (`UnattendedInstallConfig`, `HostnameConfig`, `KubeNodeConfig` and so on), not the old `machine.install` fields. Patches in `patches/` must target those documents. Patch files with only comments are skipped.
-- **Set a stable API address before adding control planes.** `cluster_endpoint` defaults to the first control plane's IP. With several control planes it should be a shared virtual IP or a DNS name (see ROADMAP.md).
+- **Set a stable API address before adding control planes.** `cluster_endpoint` defaults to the first control plane's IP. With several control planes it should be a shared virtual IP or a DNS name.
 - **Keep VM disks on SSD.** The disk pool defaults to `/var/lib/libvirt/talos` on the host. etcd is sensitive to slow disk writes.
 - **Nodes are not drained before upgrades yet.** Draining needs a kubeconfig, which does not exist until after the upgrade step, and a single node has nowhere to drain to. This comes back with three nodes.
 - **The ISO stays attached.** It only matters when a disk is empty, because the disk boots first.
