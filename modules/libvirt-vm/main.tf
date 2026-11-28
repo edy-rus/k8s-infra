@@ -1,3 +1,22 @@
+# The VMs' own network, owned by the VM host so it is the same at every site.
+# Routed, not NAT: libvirt's NAT mode rejects new connections from outside, and
+# the VMs have to be reachable over the host's Tailscale subnet route. The host
+# masquerades what the VMs send out to the internet (chibang: the FedoraServer
+# firewall zone). DHCP only hands out the fixed MAC to IP pairs from var.nodes.
+resource "libvirt_network" "talos" {
+  name      = var.network_name
+  autostart = true
+  forward   = { mode = "route" }
+
+  ips = [{
+    address = cidrhost(var.network_cidr, 1)
+    prefix  = tonumber(split("/", var.network_cidr)[1])
+    dhcp = {
+      hosts = [for name, n in var.nodes : { mac = n.mac, ip = n.ip, name = name }]
+    }
+  }]
+}
+
 resource "libvirt_pool" "talos" {
   name   = "talos"
   type   = "dir"
@@ -83,7 +102,7 @@ resource "libvirt_domain" "node" {
     ]
 
     interfaces = [{
-      source = { bridge = { bridge = var.bridge } }
+      source = { network = { network = libvirt_network.talos.name } }
       mac    = { address = each.value.mac }
       model  = { type = "virtio" }
     }]

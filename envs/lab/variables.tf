@@ -57,7 +57,8 @@ variable "nodes" {
     Every cluster node, keyed by hostname. platform = "libvirt" creates a VM on
     the libvirt host; any other value (e.g. "metal") means the machine already
     exists and is booted into Talos maintenance mode at `ip`.
-    IPs come from router DHCP reservations on the VM's MAC.
+    libvirt nodes get `ip` from the libvirt network's DHCP, which maps each
+    fixed `mac` to its `ip`, so the ip must sit inside libvirt_network_cidr.
   EOT
   type = map(object({
     role         = string # controlplane | worker
@@ -83,6 +84,10 @@ variable "nodes" {
     error_message = "libvirt nodes need a fixed mac (for the DHCP reservation)."
   }
   validation {
+    condition     = alltrue([for n in var.nodes : n.platform != "libvirt" || cidrcontains(var.libvirt_network_cidr, n.ip)])
+    error_message = "libvirt node IPs must be inside libvirt_network_cidr."
+  }
+  validation {
     condition     = length([for n in var.nodes : n if n.role == "controlplane"]) >= 1
     error_message = "At least one controlplane node is required."
   }
@@ -94,9 +99,21 @@ variable "libvirt_pool_path" {
   default     = "/var/lib/libvirt/talos"
 }
 
-variable "libvirt_bridge" {
-  type    = string
-  default = "br0"
+variable "libvirt_network_name" {
+  description = "libvirt network the VMs are attached to. Created and owned by this project."
+  type        = string
+  default     = "talos"
+}
+
+variable "libvirt_network_cidr" {
+  description = <<-EOT
+    Subnet of the VM network. The host is .1 and the gateway for the VMs. It
+    never appears on any site LAN, so it is the same wherever the host runs.
+    The host advertises it as a Tailscale subnet route (chibang:
+    tailscale-init.service), so change both together.
+  EOT
+  type        = string
+  default     = "172.30.68.0/24"
 }
 
 variable "gitops_repo" {

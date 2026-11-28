@@ -1,4 +1,5 @@
 # Copy to terraform.tfvars (gitignored) and fill in your own host, IPs and MACs.
+# libvirt node IPs must sit inside libvirt_network_cidr (default 172.30.68.0/24).
 #   cp terraform.tfvars.example terraform.tfvars
 
 libvirt_uri = "qemu+sshcmd://<user>@<libvirt-host>/system"
@@ -6,12 +7,15 @@ libvirt_uri = "qemu+sshcmd://<user>@<libvirt-host>/system"
 talos_version      = "v1.14.6"
 kubernetes_version = "v1.37.1"
 
+# Set it explicitly. Changing it later means rebuilding the cluster.
+cluster_endpoint = "https://<first-controlplane-ip>:6443"
+
 nodes = {
   talos-cp1 = {
     role       = "controlplane"
     platform   = "libvirt"
     ip         = "<reserved-ip>"
-    mac        = "52:54:00:xx:xx:xx" # fixed, matches the router's DHCP reservation
+    mac        = "52:54:00:xx:xx:xx" # fixed, the libvirt network maps it to ip
     vcpu       = 4
     memory_mib = 12288
   }

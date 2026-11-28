@@ -58,7 +58,7 @@ Each folder in `envs/` is its own OpenTofu project with its own settings, patche
 
 ### Nodes
 
-`terraform.tfvars` holds this cluster's libvirt host, versions and nodes. It is gitignored, because it names real addresses on my network. Copy `terraform.tfvars.example` to start one.
+`terraform.tfvars` holds this cluster's libvirt host, versions and nodes. It is gitignored, because it names my real hosts. Copy `terraform.tfvars.example` to start one.
 
 Every node is one entry in its `nodes` map, keyed by its hostname:
 
@@ -66,19 +66,32 @@ Every node is one entry in its `nodes` map, keyed by its hostname:
 |---|---|
 | `role` | `controlplane` or `worker` |
 | `platform` | `libvirt` creates a VM. `metal` means the machine is already booted from the ISO and waiting at `ip` |
-| `ip` | The address from the router's DHCP reservation |
-| `mac` | libvirt only. Fixed, so the DHCP reservation matches |
+| `ip` | libvirt: an address inside `libvirt_network_cidr`, handed out by the VM network's DHCP. metal: wherever the machine waits |
+| `mac` | libvirt only. Fixed, so the VM network's DHCP gives it the same `ip` every time |
 | `install_disk` | Where Talos installs (default `/dev/vda`) |
 | `allow_workloads` | Control planes only. `true` (default) lets apps run there too |
 | `vcpu`, `memory_mib`, `disk_gib` | libvirt only. VM size |
 
 A VM and a bare-metal machine get exactly the same Talos config. The only difference is whether OpenTofu creates the machine.
 
+### Network
+
+The VMs never sit on the network of the site the host is at. The libvirt module creates a routed libvirt network (`talos`, `172.30.68.0/24` by default) on the VM host:
+
+- The host is `.1` and the gateway. It masquerades what the VMs send to the internet.
+- Its DHCP hands out only the fixed `mac` to `ip` pairs from `nodes`, so a VM always gets the same address and no router has to know about it.
+- The host advertises the subnet over Tailscale, so `tofu`, `talosctl` and `kubectl` reach the nodes at the same addresses from anywhere.
+- It is routed, not NAT, because libvirt's NAT mode rejects new connections from outside, and the nodes have to be reachable over the tailnet.
+
+So the same `terraform.tfvars` works wherever the host runs, as a physical machine or as a VM itself. `cluster_endpoint` is set explicitly for the same reason: it is in every node's config and certificates, so changing it means rebuilding the cluster.
+
+A `metal` node sits on a real LAN, not on this network. Mixing the two needs a route between them and is not set up yet.
+
 ## How a Node Comes Up
 
 1. **Image.** The schematic (the list of extensions) is sent to the Image Factory, which returns a matching ISO and installer image. A new Talos version or extension list means a new image.
-2. **VM.** The libvirt module creates a disk pool, uploads the ISO, and creates each VM with an empty disk and the ISO attached. The boot order is disk first, so an empty disk falls through to the ISO.
-3. **Maintenance mode.** The ISO boots Talos into maintenance mode. It gets its IP from the DHCP reservation and waits for a config.
+2. **VM.** The libvirt module creates the VM network, a disk pool, uploads the ISO, and creates each VM with an empty disk and the ISO attached. The boot order is disk first, so an empty disk falls through to the ISO.
+3. **Maintenance mode.** The ISO boots Talos into maintenance mode. It gets its IP from the VM network's DHCP and waits for a config.
 4. **Config.** The Talos module generates the cluster secrets once, builds each node's config (base config, then the `patches/` files, then the per-node template), and applies it to the node's IP.
 5. **Install.** Talos installs itself to the disk using the installer image and reboots. From now on the disk boots and the ISO is ignored.
 6. **Bootstrap.** etcd is started once, on the first control plane by name.
@@ -103,7 +116,7 @@ Requirements:
 - **OpenTofu 1.10 or later.** State encryption only exists in OpenTofu.
 - **SSH to the libvirt host without a prompt.** The provider uses `qemu+sshcmd://`, which runs your own `ssh` command in the background, so it cannot ask for a key passphrase. Either load the key into an ssh-agent, or share one connection (below). Not `qemu+ssh://`, because SELinux on Fedora blocks sshd from forwarding libvirt's socket.
 - **libvirt access without a password prompt** for the SSH user (a polkit rule for `org.libvirt.unix.manage`, or the `libvirt` group). chibang ships this rule in its image.
-- **DHCP reservations** for each VM's `mac` and `ip`.
+- **A route to the VM network.** The libvirt host advertises `libvirt_network_cidr` as a Tailscale subnet route (chibang does this in its image). Approve it once in the Tailscale admin console, and on a Linux client run `sudo tailscale set --accept-routes` once.
 - **A state passphrase** per environment (16 characters or more), kept in your password store.
 
 If your key has a passphrase and you do not run an agent, let ssh share one connection. In `~/.ssh/config`:
@@ -147,7 +160,7 @@ Getting the cluster running is Day 1. Day 2 is everything after that: upgrades, 
 | Upgrade Talos | `talos_version` | Each node is upgraded in place to the new installer image |
 | Upgrade Kubernetes | `kubernetes_version` | Talos runs its Kubernetes upgrade across the cluster |
 | Add an extension | `extensions` | New schematic, new image, nodes upgrade onto it |
-| Add a node | a new entry in `nodes` (and a DHCP reservation) | A VM is created and joins the cluster |
+| Add a node | a new entry in `nodes` | A VM is created and joins the cluster |
 | Resize a VM | `vcpu`, `memory_mib` | The VM is updated in place, which **turns Secure Boot off**. Run `reset.sh` for that node afterwards |
 | Keep apps off a control plane | `allow_workloads = false` | The control plane keeps its default "no apps here" taint |
 | Check for drift | nothing, run `tofu plan` | Shows any node whose config no longer matches the repo |

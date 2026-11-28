@@ -33,12 +33,13 @@ locals {
 module "libvirt" {
   source = "../../modules/libvirt-vm"
 
-  nodes       = local.libvirt_nodes
-  iso_url     = local.iso_url
-  iso_name    = "talos-${var.talos_version}-${substr(talos_image_factory_schematic.this.id, 0, 8)}${var.secure_boot ? "-sb" : ""}.iso"
-  pool_path   = var.libvirt_pool_path
-  bridge      = var.libvirt_bridge
-  secure_boot = var.secure_boot
+  nodes        = local.libvirt_nodes
+  iso_url      = local.iso_url
+  iso_name     = "talos-${var.talos_version}-${substr(talos_image_factory_schematic.this.id, 0, 8)}${var.secure_boot ? "-sb" : ""}.iso"
+  pool_path    = var.libvirt_pool_path
+  network_name = var.libvirt_network_name
+  network_cidr = var.libvirt_network_cidr
+  secure_boot  = var.secure_boot
 }
 
 # Layer 3: Talos + Kubernetes on every node, wherever it runs.
