@@ -47,9 +47,12 @@ provider "libvirt" {
 provider "talos" {}
 
 # Talks to the cluster built above, with the admin credentials from state.
+# The host comes from the endpoint, not the kubeconfig in state: providers are
+# configured at plan time, so after an endpoint change the stored kubeconfig
+# would still point at the old address for the whole apply.
 provider "helm" {
   kubernetes = {
-    host                   = module.cluster.kubernetes_client.host
+    host                   = local.endpoint
     cluster_ca_certificate = base64decode(module.cluster.kubernetes_client.ca_certificate)
     client_certificate     = base64decode(module.cluster.kubernetes_client.client_certificate)
     client_key             = base64decode(module.cluster.kubernetes_client.client_key)
